@@ -24,4 +24,4 @@ weasyprint==70.0
 pydyf==0.12.1
 qrcode[pil]==7.4.2
 pywebpush==2.5.0
-Pillow==12.3.0
+Pillow==13.0.0
