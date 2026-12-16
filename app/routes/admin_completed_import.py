@@ -7,15 +7,17 @@ import unicodedata
 import zipfile
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Request, UploadFile
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from starlette.responses import RedirectResponse, Response
 
 from app import models
-from app.meter_completion import cancel_future_meter_visits
 from app.db import get_db
 from app.dependencies import consume_flashes, flash, require_role
+from app.meter_completion import cancel_future_meter_visits
 from app.timeutils import utc_now
 
 router = APIRouter(prefix="/admin/import/completed", tags=["admin"])
@@ -157,6 +159,80 @@ def import_form(
             "request": request,
             "current_user": user,
             "flashes": consume_flashes(request),
+        },
+    )
+
+
+def _csv_cell(value):
+    # Keep resident-entered text from being evaluated as a spreadsheet formula.
+    if (
+        isinstance(value, str)
+        and value.lstrip().startswith(("=", "+", "-", "@"))
+        and not re.fullmatch(r"\+[0-9 ]+", value)
+    ):
+        return "'" + value
+    return value
+
+
+@router.get("/project.csv")
+def export_project(
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[models.User, Depends(require_role(models.UserRole.ADMIN))],
+):
+    visit = models.Appointment
+    status = models.AppointmentStatus
+    changes = {}
+    for appointment, installer in (
+        db.query(visit, models.User.username)
+        .outerjoin(models.User, models.User.id == visit.contractor_id)
+        .filter(
+            visit.is_manual_task.is_(False),
+            visit.status.in_([status.COMPLETED, status.CLOSED]),
+        )
+        .order_by(func.coalesce(visit.actual_changed_on, func.date(visit.starts_at)), visit.id)
+    ):
+        changes[appointment.address_id] = (appointment, installer)
+
+    # A missing check mark alone does not mean the resident answered no.
+    reply = models.ResidentResponse
+    pit_answers = {}
+    for address_id, answer, legacy_answer in (
+        db.query(reply.address_id, reply.meter_pit_answer, reply.answer)
+        .filter((reply.meter_pit_answer.in_(["yes", "no"])) | (reply.response_type == "buffer_note"))
+        .order_by(reply.created_at, reply.id)
+    ):
+        pit_answers[address_id] = answer or legacy_answer
+
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, delimiter=";")
+    writer.writerow([
+        "Adresse-ID", "Vej", "Husnummer", "Postnummer", "By", "Navn", "Telefon", "E-mail",
+        "Målerbrønd", "Placering af målerbrønd", "Status", "Skiftedato", "VVS",
+        "Gammelt målernummer", "Nyt målernummer",
+    ])
+    address = models.Address
+    for row in db.query(address).order_by(address.zip, address.street, address.house_no, address.id):
+        change, installer = changes.get(row.id, (None, None))
+        if row.register_closed or (change and change.status == status.CLOSED):
+            label = "Afsluttet"
+        else:
+            label = "Skiftet" if change else "Ikke skiftet"
+        pit = "Nej" if pit_answers.get(row.id) == "no" else "Ikke oplyst"
+        writer.writerow(map(_csv_cell, [
+            row.id, row.street, row.house_no, row.zip, row.city,
+            row.customer_name, row.customer_phone, row.customer_email,
+            "Ja" if row.buffer_flag else pit, row.buffer_note, label,
+            change.meter_changed_on.isoformat() if change else None, installer,
+            row.old_meter_no or (change and change.old_meter_no),
+            row.new_meter_no or (change and change.new_meter_no),
+        ]))
+
+    return Response(
+        output.getvalue().encode("utf-8-sig"),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f'attachment; filename="projektafslutning-{utc_now().date()}.csv"',
+            "Cache-Control": "no-store",
         },
     )
 

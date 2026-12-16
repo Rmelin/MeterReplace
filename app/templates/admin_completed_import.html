@@ -2,14 +2,21 @@
 {% block content %}
 <section class="page-header">
     <div>
-        <h1>Import af allerede skiftet</h1>
-        <p>Importer afsluttede sager med VVS-navn og billeder.</p>
+        <h1>Projekteksport og import</h1>
     </div>
 </section>
 
 <section class="card">
-    <h2>Upload CSV + ZIP</h2>
-    <a class="ghost-button" href="/admin/import/completed/export">Download CSV + ZIP</a>
+    <h2>Projektafslutning</h2>
+    <p>Hent alle adresser med kontaktoplysninger, målerbrønd og placering, status, skiftedato, VVS og målernumre.</p>
+    <p class="hint">Én række pr. adresse, også hvor måleren ikke er skiftet. CSV-filen er semikolonsepareret og uden billeder.</p>
+    <a class="primary-button" href="/admin/import/completed/project.csv">Hent projektdata som CSV</a>
+</section>
+
+<section class="card">
+    <h2>Skiftede og afsluttede sager</h2>
+    <a class="ghost-button" href="/admin/import/completed/export">Hent ZIP med CSV og billeder</a>
+    <h3>Importer allerede skiftede målere</h3>
     <form method="post" action="/admin/import/completed" enctype="multipart/form-data" class="form-grid">
         <input type="hidden" name="csrf_token" value="{{ request.scope.get('session', {}).get('csrf_token', '') }}" />
         <label>CSV<input type="file" name="csv_file" accept=".csv" required /></label>
