@@ -201,9 +201,14 @@ VVS kan markere en opgave som skiftet uden først at uploade fotos. Manglende
 eller ufuldstændige fotos markeres på opgaven og vises på admins side
 `/admin/missing-photos`.
 
-## 9. Importer færdige eller afsluttede sager
+## 9. Eksporter projektdata eller importer færdige sager
 
-Der findes to importflows:
+### Projektafslutning
+
+Under **Opsætning** i adminmenuen kan du vælge:
+
+- **Projekteksport og import → Hent projektdata som CSV**: Én række pr. adresse med kontaktoplysninger, målerbrønd og placering, status, seneste skiftedato, VVS og målernumre. Filen er semikolonsepareret og inkluderer også adresser uden registreret skift.
+- **Hent ZIP med CSV og billeder**: Henter direkte et arkiv med `completed.csv` og tilhørende billeder for skiftede og afsluttede aftaler.
 
 ### Import af skiftet
 
@@ -215,7 +220,6 @@ Importen kan også:
 
 - oprette manglende arbejdsdage for VVS
 - importere foto-stier fra ZIP
-- eksportere færdige sager som ZIP med `completed.csv`
 
 ### Import af afsluttet
 
