@@ -246,7 +246,7 @@
     <a class="card card-link status-card status-card-stock" href="/admin/inventory">
         <div class="metric-container">
             <div>
-                <h2>Lager</h2>
+                <h2>Disponibelt lager</h2>
                 <p class="metric">{{ stock }}</p>
             </div>
             <div class="metric-icon">
@@ -312,7 +312,7 @@
             </div>
         {% endfor %}
     </div>
-    <p class="hint">Lager rækker til {{ stock_coverable_missing }} af {{ remaining }} manglende adresser ({{ stock_coverage_pct }}%).</p>
+    <p class="hint">Lager rækker til {{ stock_coverable_missing }} af {{ unplanned }} adresser uden reservation, inkl. genbesøg ({{ stock_coverage_pct }}%).</p>
 </section>
 
 <section class="card">

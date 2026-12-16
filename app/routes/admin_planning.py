@@ -5,11 +5,12 @@ from datetime import date, datetime, time, timedelta
 import re
 
 from fastapi import APIRouter, Depends, Form, Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from starlette.responses import RedirectResponse
 
 from app import models
+from app.inventory import RESERVED, USED, inventory, lock_inventory, meter_accounted_for
 from app.app_settings import is_within_planning_notice, planning_notice_days
 from app.db import get_db
 from app.day_agenda import day_agenda
@@ -82,9 +83,7 @@ def parse_time(raw: str) -> time:
 
 
 def available_stock(db: Session) -> int:
-    return (
-        db.query(func.coalesce(func.sum(models.StockMovement.quantity), 0)).scalar() or 0
-    )
+    return max(0, inventory(db).available)
 
 
 def apply_buffer_rule(
@@ -189,14 +188,7 @@ def fetch_addresses(
     scheduled = select(models.Appointment.address_id).where(
         models.Appointment.address_id.isnot(None),
         models.Appointment.is_manual_task.is_(False),
-        models.Appointment.status.in_(
-            [
-                models.AppointmentStatus.SCHEDULED,
-                models.AppointmentStatus.INFORMED,
-                models.AppointmentStatus.COMPLETED,
-                models.AppointmentStatus.CLOSED,
-            ]
-        )
+        models.Appointment.status.in_(RESERVED + USED)
     )
     query = (
         db.query(models.Address)
@@ -706,6 +698,7 @@ def commit_plan(
     stock: int
     slot_count: int
 
+    lock_inventory(db)
     ordered_ids = [
         int(value)
         for value in address_order.split(",")
@@ -728,7 +721,7 @@ def commit_plan(
             return RedirectResponse(
                 f"/admin/planning?date_query={date_raw}&preview=1", status_code=303
             )
-        if len(ordered_ids) != len(address_map):
+        if len(ordered_ids) != len(address_map) or len(set(ordered_ids)) != len(ordered_ids):
             flash(request, "Rækkefølgen matcher ikke alle adresser", "error")
             return RedirectResponse(
                 f"/admin/planning?date_query={date_raw}&preview=1", status_code=303
@@ -755,7 +748,6 @@ def commit_plan(
             starts_at=slot.starts_at,
             ends_at=slot.ends_at,
             status=models.AppointmentStatus.SCHEDULED,
-            stock_reserved=True,
             letter_required=slot.letter_required,
             changed_date=utc_now(),
             changed_by_user_id=user.id,
@@ -763,14 +755,6 @@ def commit_plan(
         db.add(appointment)
         created_appointments.append(appointment)
 
-    db.add(
-        models.StockMovement(
-            movement_type=models.InventoryMovementType.RESERVE,
-            quantity=-len(planned),
-            created_by_user_id=user.id,
-            note=f"Auto-planlægning {plan_date.isoformat()}",
-        )
-    )
     db.flush()
     request.session["latest_planning_commit"] = {
         "date": plan_date.isoformat(),
@@ -882,6 +866,7 @@ def manual_planning_commit(
             f"/admin/planning/manual?date_query={date_raw}", status_code=303
         )
 
+    lock_inventory(db)
     if available_stock(db) <= 0:
         flash(request, "Ingen lager tilbage", "error")
         return RedirectResponse(
@@ -895,17 +880,7 @@ def manual_planning_commit(
             f"/admin/planning/manual?date_query={date_raw}", status_code=303
         )
 
-    existing = (
-        db.query(models.Appointment)
-        .filter(
-            models.Appointment.address_id == address_id,
-            models.Appointment.status.in_(
-                [models.AppointmentStatus.SCHEDULED, models.AppointmentStatus.COMPLETED]
-            ),
-        )
-        .first()
-    )
-    if existing:
+    if meter_accounted_for(db, address_id):
         flash(request, "Adresse er allerede planlagt", "error")
         return RedirectResponse(
             f"/admin/planning/manual?date_query={date_raw}", status_code=303
@@ -961,19 +936,10 @@ def manual_planning_commit(
             starts_at=slot_start,
             ends_at=slot_end,
             status=models.AppointmentStatus.SCHEDULED,
-            stock_reserved=True,
             letter_required=not address.buffer_flag,
             notes=note_value,
             changed_date=utc_now(),
             changed_by_user_id=user.id,
-        )
-    )
-    db.add(
-        models.StockMovement(
-            movement_type=models.InventoryMovementType.RESERVE,
-            quantity=-1,
-            created_by_user_id=user.id,
-            note=f"Manuel planlægning {plan_date.isoformat()}",
         )
     )
     db.commit()

@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app import models
+from app.inventory import inventory
 from app.db import get_db
 from app.dependencies import consume_flashes, require_role
 from app.workday_status import build_workday_status
@@ -116,7 +117,8 @@ def status_dashboard(
         total - completed - closed - informed - planned - not_home - needs_reschedule, 0
     )
     not_home_history_count = not_home_total
-    stock = db.query(func.coalesce(func.sum(models.StockMovement.quantity), 0)).scalar() or 0
+    balance = inventory(db)
+    stock = balance.available
     status_line_missing = max(total - planned - informed - completed - closed, 0)
     status_line_segments = [
         {
@@ -155,18 +157,18 @@ def status_dashboard(
             "style": "closed",
         },
     ]
-    stock_coverable_missing = min(stock, remaining)
-    meters_missing_after_stock = max(remaining - stock, 0)
-    meters_available_with_stock = min(remaining, stock)
+    stock_coverable_missing = min(max(stock, 0), balance.unplanned)
+    meters_missing_after_stock = max(-balance.projected, 0)
+    meters_available_with_stock = stock_coverable_missing
     estimated_workdays_with_stock = (
         math.ceil(meters_available_with_stock / 16)
         if meters_available_with_stock
         else 0
     )
-    estimated_total_workdays = math.ceil(remaining / 16) if remaining else 0
+    estimated_total_workdays = math.ceil(balance.unplanned / 16)
     stock_coverage_pct = (
-        round((stock_coverable_missing / remaining) * 100)
-        if remaining
+        round((stock_coverable_missing / balance.unplanned) * 100)
+        if balance.unplanned
         else 100
     )
     message_status_rows = (
@@ -248,6 +250,7 @@ def status_dashboard(
             "status_line_segments": status_line_segments,
             "status_line_missing": status_line_missing,
             "stock": stock,
+            "unplanned": balance.unplanned,
             "stock_coverable_missing": stock_coverable_missing,
             "meters_missing_after_stock": meters_missing_after_stock,
             "meters_available_with_stock": meters_available_with_stock,

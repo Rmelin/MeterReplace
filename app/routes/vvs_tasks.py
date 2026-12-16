@@ -13,7 +13,8 @@ from starlette.responses import JSONResponse, RedirectResponse
 
 from app import models
 from app.appointment_dates import work_date
-from app.meter_completion import complete_meter, has_reserved_meter
+from app.inventory import RESERVED, USED, meter_available
+from app.meter_completion import complete_meter
 from app.image_uploads import ensure_image, save_image, upload_transaction
 from app.db import get_db
 from app.dependencies import consume_flashes, flash, require_role
@@ -878,8 +879,12 @@ def update_task(
             complete_meter(db, appointment, user.id, copenhagen_today())
         except ValueError as exc:
             return handle_error(str(exc))
-    else:
-        appointment.stock_reserved = has_reserved_meter(appointment, db)
+    elif (
+        not appointment.is_manual_task
+        and status_map[status] in RESERVED + USED
+        and not meter_available(db, appointment.address_id)
+    ):
+        return handle_error("Der er ingen måler på lager")
     appointment.status = status_map[status]
     appointment.starts_at = starts_at
     appointment.ends_at = ends_at
@@ -915,6 +920,9 @@ def close_task(
     if appointment.status == models.AppointmentStatus.CANCELLED:
         raise HTTPException(status_code=409, detail="Aftalen er bortfaldet: måleren er allerede skiftet")
 
+    if not appointment.is_manual_task and not meter_available(db, appointment.address_id):
+        flash(request, "Der er ingen måler på lager", "error")
+        return RedirectResponse("/vvs/tasks", status_code=303)
     appointment.status = models.AppointmentStatus.CLOSED
     appointment.changed_date = utc_now()
     appointment.changed_by_user_id = user.id
@@ -1065,7 +1073,6 @@ def mark_blocked(
         flash(request, "Adresse ikke fundet", "error")
         return RedirectResponse("/vvs/tasks", status_code=303)
 
-    appointment.stock_reserved = has_reserved_meter(appointment, db)
     address.blocked_reason = BLOCKED_REASON
     note_value = appointment.notes or BLOCKED_REASON
     if appointment.status == models.AppointmentStatus.NOT_HOME:
@@ -1076,7 +1083,6 @@ def mark_blocked(
                 starts_at=appointment.starts_at + timedelta(seconds=1),
                 ends_at=appointment.ends_at + timedelta(seconds=1),
                 status=models.AppointmentStatus.NEEDS_RESCHEDULE,
-                stock_reserved=appointment.stock_reserved,
                 letter_required=appointment.letter_required,
                 notes=note_value,
                 changed_date=utc_now(),

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app import models
+from app.inventory import inventory
 from app.db import Base
 from app.routes.admin_letters import get_or_create_link
 from app.routes.resident import resident_form, resident_form_context, resident_submit
@@ -128,7 +129,8 @@ class ResidentSelfServiceTests(unittest.TestCase):
             self.appointment.status,
             models.AppointmentStatus.NEEDS_RESCHEDULE,
         )
-        self.assertEqual(self.db.query(models.StockMovement).count(), 1)
+        self.assertEqual(inventory(self.db).reserved, 0)
+        self.assertEqual(self.db.query(models.StockMovement).count(), 0)
         self.assertEqual(self.db.query(models.AddressUnavailablePeriod).count(), 1)
         self.assertEqual(self.db.query(models.ResidentResponse).count(), 2)
 
@@ -241,7 +243,8 @@ class ResidentSelfServiceTests(unittest.TestCase):
         self.assertEqual(saved.message, "Ring før besøget")
         self.assertEqual(saved.phone, "12345678")
         self.assertEqual(self.db.query(models.PushDelivery).count(), 1)
-        self.assertEqual(self.db.query(models.StockMovement).count(), 1)
+        self.assertEqual(inventory(self.db).reserved, 0)
+        self.assertEqual(self.db.query(models.StockMovement).count(), 0)
         self.db.refresh(self.address)
         self.assertEqual(self.address.customer_phone, "12345678")
         self.assertEqual(self.address.buffer_note, "Ved hækken")
@@ -358,7 +361,8 @@ class ResidentSelfServiceTests(unittest.TestCase):
         self.reply(time_answer="new_day", phone="123")
         self.reply(request_id="c" * 32, time_answer="new_day", phone="123")
         self.assertEqual(self.db.query(models.ResidentResponse).count(), 2)
-        self.assertEqual(self.db.query(models.StockMovement).count(), 1)
+        self.assertEqual(inventory(self.db).reserved, 0)
+        self.assertEqual(self.db.query(models.StockMovement).count(), 0)
         self.assertEqual(self.db.query(models.AddressUnavailablePeriod).count(), 1)
 
     def test_legacy_message_also_requires_contact(self):

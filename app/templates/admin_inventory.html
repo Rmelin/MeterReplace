@@ -5,13 +5,46 @@
         <h1>Lager & indkøb</h1>
         <p>Indkøb af målere og overblik over lagerstatus.</p>
     </div>
-    <div class="badge">Aktuelt lager: {{ stock }}</div>
+    <div class="badge">Disponibelt til planlægning: {{ inventory.available }}</div>
 </section>
 
+<section class="grid">
+    <div class="card">
+        <h2>Fysisk lager</h2>
+        <p class="metric">{{ inventory.physical }}</p>
+        <p class="hint">Indkøbt: {{ inventory.purchased }} · Justeringer: {{ inventory.adjustments }} · Skiftet: {{ inventory.used }}</p>
+    </div>
+    <div class="card">
+        <h2>Reserveret</h2>
+        <p class="metric">{{ inventory.reserved }}</p>
+        <p class="hint">Én måler pr. planlagt eller informeret adresse.</p>
+    </div>
+    <div class="card">
+        <h2>Forventet restlager</h2>
+        <p class="metric">{{ inventory.projected }}</p>
+        <p class="hint">Når alle {{ inventory.addresses }} adresser har fået skiftet måler.</p>
+    </div>
+</section>
+
+{% if inventory.available < 0 %}
+    <p class="hint">Der mangler {{ -inventory.available }} målere til de nuværende reservationer. Kontrollér indkøb og historiske skift, eller afstem med en fysisk optælling.</p>
+{% endif %}
 <div class="action-row">
     <button type="button" class="ghost-button" data-toggle-panel="adjust-stock">Juster lager</button>
+    <button type="button" class="ghost-button" data-toggle-panel="count-stock">Afstem lager</button>
 </div>
 <div class="panel-stack">
+    <div class="card is-hidden" data-panel="count-stock">
+        <h2>Afstem fysisk lager</h2>
+        <p>Indtast alle ubrugte målere, også de reserverede. Forskellen fra {{ inventory.physical }} registreres som en justering.</p>
+        <form method="post" action="/admin/inventory/count" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ request.scope.get('session', {}).get('csrf_token', '') }}" />
+            <input type="hidden" name="expected" value="{{ inventory.physical }}" />
+            <label>Optalt antal<input type="number" name="quantity" min="0" required /></label>
+            <label>Note<input type="text" name="note" maxlength="180" required /></label>
+            <button type="submit" class="primary-button">Gem optælling</button>
+        </form>
+    </div>
     <div class="card is-hidden" data-panel="adjust-stock">
         <h2>Juster lager</h2>
         <form method="post" action="/admin/inventory/adjust" class="form-grid">
@@ -68,7 +101,7 @@
 </section>
 
 <section class="card">
-    <h2>Lagerbevægelser</h2>
+    <h2>Indkøb og justeringer</h2>
     {% if movements %}
         <div class="table-wrapper">
             <table>

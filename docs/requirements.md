@@ -91,7 +91,7 @@ Dokumentet beskriver krav og funktioner for admin- og VVS-flow, inkl. auto-planl
 
 ## Lager & Indkøb
 - “Juster lager” knap åbner lille formular.
-- Justering er kun fratræk.
+- Justering er kun fratræk. Afstemning til et optalt fysisk antal kan både tilføje og fratrække målere.
 - Note er påkrævet.
 - Lager må gå i minus.
 - Bevægelser viser label “Justering”.
