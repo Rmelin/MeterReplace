@@ -48,13 +48,16 @@ Admin-dashboardet udleder følgende hovedtællinger:
 | `Behov for ny dato` | Adresser med seneste status `NEEDS_RESCHEDULE` |
 | `Total adresse` | Alle adresser |
 | `Mangler i alt` | Adresser som ikke er i planlagt/informeret/skiftet/afsluttet/ikke hjemme/behov for ny dato |
-| `Lager` | Sum af alle lagerbevægelser |
+| `Disponibelt lager` | Fysisk lager minus reserverede målere |
 | `Beskeder` | Antal unikke adresser med beboerbesked |
 
 Vigtigt:
 
 - kortet `Ikke hjemme` viser historik-tælling, ikke kun nuværende aktive adresser
 - `Mangler i alt` er en afledt restgruppe
+- Fysisk lager = indkøb + justeringer − unikke adresser med `COMPLETED`, `CLOSED` eller `register_closed`.
+- `SCHEDULED` og `INFORMED` reserverer højst én måler pr. adresse uden registreret skift. Manuelle opgaver tæller ikke.
+- Lagerdækning inkluderer genbesøg uden reservation. Et negativt lager vises som underskud og giver ingen ledig planlægningskapacitet.
 
 ## Arbejdsdage status
 
@@ -104,7 +107,7 @@ Veje markeres som:
 | `SCHEDULED` | `INFORMED` | Brev/PDF genereres |
 | `SCHEDULED` eller `INFORMED` | `NEEDS_RESCHEDULE` | Beboer anmoder om ny dato |
 | `SCHEDULED` eller `INFORMED` | `COMPLETED` | Arbejde udføres og registreres |
-| `NOT_SCHEDULED` eller `NEEDS_RESCHEDULE` | `COMPLETED` | Måler skiftet uden ny planlægning; træk fra lager hvis der ikke allerede er en reservation |
+| `NOT_SCHEDULED` eller `NEEDS_RESCHEDULE` | `COMPLETED` | Måler skiftet uden ny planlægning; kræver en ledig måler eller en reservation på samme adresse |
 | `COMPLETED` | `CLOSED` | Sag afsluttes |
 | `SCHEDULED` eller `INFORMED` | `NOT_HOME` | Beboer var ikke hjemme |
 

@@ -10,13 +10,14 @@ from unittest.mock import patch
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from PIL import Image
-from sqlalchemy import create_engine, func, inspect
+from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile
 from starlette.requests import Request
 from starlette.templating import Jinja2Templates
 
 from app import models
+from app.inventory import inventory
 from app.db import Base
 from app.meter_completion import complete_meter
 from app.routes.admin_addresses import (
@@ -75,7 +76,7 @@ class UnplannedCompletionTests(unittest.TestCase):
         )
 
     def stock(self):
-        return self.db.query(func.sum(models.StockMovement.quantity)).scalar()
+        return inventory(self.db).physical
 
     def complete(self, **kwargs):
         return complete_address(
@@ -108,7 +109,7 @@ class UnplannedCompletionTests(unittest.TestCase):
         visit = self.db.query(models.Appointment).one()
         self.assertEqual(visit.status, models.AppointmentStatus.COMPLETED)
         self.assertEqual(visit.actual_changed_on, date(2026, 10, 1))
-        self.assertTrue(visit.stock_reserved)
+        self.assertEqual(inventory(self.db).reserved, 0)
         self.assertIsNone(self.address.blocked_reason)
         self.assertEqual(self.address.new_meter_no, "new")
         self.assertEqual(self.stock(), 4)
@@ -122,11 +123,11 @@ class UnplannedCompletionTests(unittest.TestCase):
         self.assertEqual(self.db.query(models.Appointment).one().id, visit.id)
         self.assertEqual(self.stock(), 4)
 
-    def test_reserved_issue_preserves_plan_without_second_deduction(self):
+    def test_legacy_reservation_flag_does_not_hide_consumption(self):
         visit = self.appointment(models.AppointmentStatus.NEEDS_RESCHEDULE, True)
         self.complete()
         self.assertEqual(visit.starts_at, datetime(2026, 10, 3, 8))
-        self.assertEqual(self.stock(), 5)
+        self.assertEqual(self.stock(), 4)
 
     def test_released_issue_consumes_a_meter(self):
         visit = self.appointment(models.AppointmentStatus.NEEDS_RESCHEDULE, False)
@@ -141,12 +142,12 @@ class UnplannedCompletionTests(unittest.TestCase):
         self.assertEqual(self.stock(), 4)
         self.assertIsNone(self.address.blocked_reason)
 
-    def test_legacy_issue_keeps_existing_reservation(self):
+    def test_legacy_issue_counts_one_change_regardless_of_editor(self):
         visit = self.appointment(models.AppointmentStatus.NEEDS_RESCHEDULE)
         visit.changed_by_user_id = self.vvs.id
         self.db.commit()
         self.complete()
-        self.assertEqual(self.stock(), 5)
+        self.assertEqual(self.stock(), 4)
 
     def test_legacy_resident_rescheduling_deducts_again(self):
         self.appointment(models.AppointmentStatus.NEEDS_RESCHEDULE)
@@ -222,8 +223,9 @@ class UnplannedCompletionTests(unittest.TestCase):
     def test_closed_address_cannot_consume_another_meter(self):
         self.address.register_closed = True
         self.db.commit()
+        self.assertEqual(self.stock(), 4)
         self.complete()
-        self.assertEqual(self.stock(), 5)
+        self.assertEqual(self.stock(), 4)
         self.assertEqual(self.db.query(models.Appointment).count(), 0)
 
     def test_address_form_available_without_a_visit(self):

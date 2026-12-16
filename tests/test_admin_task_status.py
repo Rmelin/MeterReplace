@@ -10,6 +10,7 @@ from starlette.requests import Request
 from starlette.templating import Jinja2Templates
 
 from app import models
+from app.inventory import inventory
 from app.db import Base
 from app.day_agenda import day_agenda
 from app.routes.admin_addresses import status_label_and_key
@@ -190,9 +191,8 @@ class AdminTaskStatusTests(unittest.TestCase):
             [
                 resident_response,
                 models.StockMovement(
-                    movement_type=models.InventoryMovementType.RELEASE,
+                    movement_type=models.InventoryMovementType.PURCHASE,
                     quantity=1,
-                    note="Beboer ønsker nyt tidspunkt",
                 ),
             ]
         )
@@ -208,10 +208,8 @@ class AdminTaskStatusTests(unittest.TestCase):
 
         self.db.refresh(self.appointment)
         self.assertEqual(self.appointment.status, models.AppointmentStatus.SCHEDULED)
-        self.assertEqual(
-            self.db.query(models.StockMovement).order_by(models.StockMovement.id.desc()).first().quantity,
-            -1,
-        )
+        self.assertEqual(inventory(self.db).available, 0)
+        self.assertEqual(inventory(self.db).reserved, 1)
         self.assertEqual(response.status_code, 303)
 
     def test_admin_can_complete_all_remaining_tasks_for_selected_day(self) -> None:

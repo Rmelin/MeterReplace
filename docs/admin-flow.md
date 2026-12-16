@@ -75,7 +75,7 @@ Vigtige regler:
 
 - preview gemmer ikke noget i databasen
 - commit opretter `SCHEDULED`-aftaler
-- commit laver samtidig en lagerreservation
+- planlagte adresser reserverer hver én måler, indtil status ændres
 - unavailable-perioder respekteres
 - blokerede adresser og buffer-adresser holdes ude af normal planlægning
 - en aftale, der markeres som skiftet før den planlagte dato, frigiver sit oprindelige slot
@@ -163,11 +163,9 @@ VVS kan bruge **Skiftet** under **Fejl ved måler** eller **Måler også skiftet
 sin egen manuelle opgave med adresse. Sidstnævnte registrerer målerskiftet separat;
 reparationsopgaven afsluttes fortsat med **Udført**. VVS-knapperne bruger dags dato.
 
-Registreringen trækker én måler fra lager, hvis opgaven ikke allerede har en
-reservation. En reservation fra planlægning genbruges; en reservation frigivet
-ved beboerens ønske om ny tid skal trækkes igen. Gentagne indsendelser og senere
-foto-upload trækker ikke en ekstra måler. Hvis der mangler lager til et nyt træk,
-afvises registreringen uden at ændre status eller lager. Fotos kan tilføjes senere.
+Registreringen bruger én fysisk måler pr. adresse. Hvis adressen har en reservation,
+erstattes den af forbruget. Ellers kræves en disponibel måler. Gentagne indsendelser,
+afslutning og senere foto-upload bruger ikke en ekstra måler.
 
 Når faktisk skiftedato afviger fra den oprindelige plan, vises og tælles
 målerskiftet kun på skiftedagen i dagslister, VVS-kort og arbejdsdagsstatistik.
@@ -176,12 +174,27 @@ Den oprindelige plandato bevares under **Målerskift og planhistorik** på adres
 
 Separate, uafsluttede måleraftaler på samme adresse fra skiftedagen og frem
 markeres automatisk **Bortfaldet – måler allerede skiftet** (`CANCELLED`).
-Deres ubrugte lagerreservationer frigives én gang. Hvis selve skifteregistreringen
-mangler en reservation, genbruges først en reservation på en fremtidig måleraftale
-for samme adresse, også når det frie lager er tomt. Manuelle reparationsopgaver
+En reservation på en fremtidig aftale for samme adresse kan bruges, også når
+det disponible lager er tomt. Manuelle reparationsopgaver
 bevares. Bortfaldne aftaler kan ikke genåbnes fra gamle handlingslinks, og
 beboerlinket forklarer, at det planlagte besøg er bortfaldet.
 Migration `0032` retter også eksisterende aftaler efter samme regler.
+
+### Lager og optælling
+
+På `/admin/inventory` vises det fysiske lager, aktive reservationer, disponibelt
+lager og forventet restlager efter ét skift pr. adresse. **Ikke hjemme** og
+**Behov for ny dato** frigør reservationen. Genplanlægning reserverer igen.
+
+Ved overgang: Kontrollér, at indkøb og justeringer dækker samme periode som
+målerskiftene. Importerede skift og registerafslutninger tæller også, højst én
+gang pr. adresse. Gamle reservations- og frigivelsesposter bevares, men indgår
+ikke i saldoen. Ingen ny databasemigrering er nødvendig.
+
+Hvis saldoen afviger fra en fysisk optælling, vælg **Afstem lager**. Angiv alle
+ubrugte målere, også dem der er reserveret, og skriv årsagen. Kun forskellen
+bogføres. Hvis det fysiske lager er ændret siden visningen, skal du kontrollere
+optællingen igen. **Juster lager** bruges fortsat til enkeltstående fratræk.
 
 VVS har tilsvarende et separat arbejdsflow i `/vvs/tasks`.
 VVS kan markere en opgave som skiftet uden først at uploade fotos. Manglende

@@ -13,7 +13,8 @@ from starlette.responses import JSONResponse, RedirectResponse
 
 from app import models
 from app.appointment_dates import work_date
-from app.meter_completion import complete_meter, has_reserved_meter
+from app.inventory import RESERVED, USED, inventory, lock_inventory, meter_accounted_for, meter_available
+from app.meter_completion import complete_meter
 from app.image_uploads import ensure_image, save_image, upload_transaction
 from app.db import get_db
 from app.day_agenda import day_agenda
@@ -802,8 +803,12 @@ def update_appointment(
             complete_meter(db, appointment, user.id, changed_on)
         except ValueError as exc:
             return handle_error(str(exc))
-    else:
-        appointment.stock_reserved = has_reserved_meter(appointment, db)
+    elif (
+        not appointment.is_manual_task
+        and status_map[status] in RESERVED + USED
+        and not meter_available(db, appointment.address_id)
+    ):
+        return handle_error("Der er ingen måler på lager")
     appointment.status = status_map[status]
     appointment.actual_changed_on = changed_on
     appointment.contractor_id = contractor.id
@@ -837,6 +842,9 @@ def close_appointment(
     if appointment.status == models.AppointmentStatus.CANCELLED:
         raise HTTPException(status_code=409, detail="Aftalen er bortfaldet: måleren er allerede skiftet")
 
+    if not appointment.is_manual_task and not meter_available(db, appointment.address_id):
+        flash(request, "Der er ingen måler på lager", "error")
+        return RedirectResponse("/admin/appointments", status_code=303)
     appointment.status = models.AppointmentStatus.CLOSED
     appointment.changed_date = utc_now()
     appointment.changed_by_user_id = user.id
@@ -970,6 +978,7 @@ def keep_scheduled(
     if date_query:
         redirect_target = f"/admin/appointments?date_query={date_query}"
 
+    lock_inventory(db)
     appointment = (
         db.query(models.Appointment)
         .filter(models.Appointment.id == appointment_id)
@@ -990,26 +999,16 @@ def keep_scheduled(
         flash(request, "Opgaven har ikke et tidsønske fra beboeren", "error")
         return RedirectResponse(redirect_target, status_code=303)
 
-    stock = (
-        db.query(func.coalesce(func.sum(models.StockMovement.quantity), 0)).scalar()
-        or 0
-    )
-    if stock <= 0:
+    if meter_accounted_for(db, appointment.address_id):
+        flash(request, "Adressen er allerede planlagt eller afsluttet", "error")
+        return RedirectResponse(redirect_target, status_code=303)
+    if inventory(db).available <= 0:
         flash(request, "Opgaven kan ikke beholdes: der er ingen måler på lager", "error")
         return RedirectResponse(redirect_target, status_code=303)
 
     appointment.status = models.AppointmentStatus.SCHEDULED
-    appointment.stock_reserved = True
     appointment.changed_date = utc_now()
     appointment.changed_by_user_id = user.id
-    db.add(
-        models.StockMovement(
-            movement_type=models.InventoryMovementType.RESERVE,
-            quantity=-1,
-            created_by_user_id=user.id,
-            note=f"Opgave beholdt på planlagt dag, aftale {appointment.id}",
-        )
-    )
 
     if resident_response.answer in {"new_day", "no"}:
         day = appointment.starts_at.date()
@@ -1087,7 +1086,6 @@ def mark_blocked(
         flash(request, "Adresse ikke fundet", "error")
         return RedirectResponse(redirect_target, status_code=303)
 
-    appointment.stock_reserved = has_reserved_meter(appointment, db)
     address.blocked_reason = BLOCKED_REASON
     note_value = appointment.notes or BLOCKED_REASON
     if appointment.status == models.AppointmentStatus.NOT_HOME:
@@ -1098,7 +1096,6 @@ def mark_blocked(
                 starts_at=appointment.starts_at + timedelta(seconds=1),
                 ends_at=appointment.ends_at + timedelta(seconds=1),
                 status=models.AppointmentStatus.NEEDS_RESCHEDULE,
-                stock_reserved=appointment.stock_reserved,
                 letter_required=appointment.letter_required,
                 notes=note_value,
                 changed_date=utc_now(),

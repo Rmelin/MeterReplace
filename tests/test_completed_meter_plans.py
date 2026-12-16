@@ -13,6 +13,7 @@ from starlette.requests import Request
 from starlette.templating import Jinja2Templates
 
 from app import models
+from app.inventory import inventory
 from app.day_agenda import day_agenda
 from app.db import Base
 from app.meter_completion import complete_meter
@@ -111,7 +112,7 @@ class CompletedMeterPlanTests(unittest.TestCase):
         return appointment
 
     def stock(self):
-        return self.db.query(func.sum(models.StockMovement.quantity)).scalar()
+        return inventory(self.db).available
 
     def complete(self, visit):
         complete_meter(self.db, visit, self.admin.id, self.changed_on)
@@ -146,7 +147,7 @@ class CompletedMeterPlanTests(unittest.TestCase):
         ).body.decode()
         self.assertIn(f'id="appointment-{visit.id}"', changed_html)
 
-    def test_separate_future_plan_cancelled_and_only_unused_reservation_released(self):
+    def test_duplicate_plans_share_one_reservation_until_completion(self):
         completed = self.visit(self.changed_on)
         future = self.visit()
         manual = self.visit(manual=True)
@@ -154,11 +155,11 @@ class CompletedMeterPlanTests(unittest.TestCase):
         self.complete(completed)
         self.assertEqual(future.status, models.AppointmentStatus.CANCELLED)
         self.assertEqual(future.superseded_by_appointment_id, completed.id)
-        self.assertFalse(future.stock_reserved)
+        self.assertEqual(inventory(self.db).reserved, 0)
         self.assertFalse(future.letter_required)
         self.assertEqual(future.starts_at.date(), self.planned_on)
         self.assertEqual(manual.status, models.AppointmentStatus.SCHEDULED)
-        self.assertEqual(self.stock(), before + 1)
+        self.assertEqual(self.stock(), before)
         self.assertEqual(
             latest_status_map(self.db, [self.address.id])[self.address.id],
             models.AppointmentStatus.COMPLETED,
@@ -171,7 +172,7 @@ class CompletedMeterPlanTests(unittest.TestCase):
             [manual.id],
         )
         self.complete(completed)
-        self.assertEqual(self.stock(), before + 1)
+        self.assertEqual(self.stock(), before)
         html = edit_address_form(
             self.request(), self.address.id, None, self.db, self.admin
         ).body.decode()
@@ -217,13 +218,13 @@ class CompletedMeterPlanTests(unittest.TestCase):
         future = self.visit()
         self.db.add(
             models.StockMovement(
-                movement_type=models.InventoryMovementType.ADJUST, quantity=-5
+                movement_type=models.InventoryMovementType.ADJUST, quantity=-4
             )
         )
         self.db.commit()
         self.complete(visit)
         self.assertEqual(visit.status, models.AppointmentStatus.COMPLETED)
-        self.assertTrue(visit.stock_reserved)
+        self.assertEqual(inventory(self.db).used, 1)
         self.assertEqual(future.status, models.AppointmentStatus.CANCELLED)
         self.assertEqual(self.stock(), 0)
         self.assertEqual(
@@ -379,4 +380,5 @@ class CompletedMeterPlanTests(unittest.TestCase):
             self.db.get(models.Appointment, manual_id).status,
             models.AppointmentStatus.SCHEDULED,
         )
-        self.assertEqual(self.stock(), before + 1)
+        self.assertEqual(self.db.query(func.sum(models.StockMovement.quantity)).scalar(), 6)
+        self.assertEqual(self.stock(), before)

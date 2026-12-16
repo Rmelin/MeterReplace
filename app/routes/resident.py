@@ -116,16 +116,6 @@ def valid_request_id(value: str) -> bool:
     return re.fullmatch(r"[a-f0-9]{32}", value) is not None
 
 
-def release_stock(db: Session, note: str) -> None:
-    db.add(
-        models.StockMovement(
-            movement_type=models.InventoryMovementType.RELEASE,
-            quantity=1,
-            note=note,
-        )
-    )
-
-
 TIME_LABELS = {
     "yes": "Dag og tidspunkt passer",
     "same_day": "Dagen passer, men tidspunktet passer ikke",
@@ -219,27 +209,22 @@ def submit_reply(
             .update(
                 {
                     "status": models.AppointmentStatus.NEEDS_RESCHEDULE,
-                    "stock_reserved": False,
                     "changed_date": utc_now(),
                     "changed_by_user_id": None,
                 },
                 synchronize_session=False,
             )
         )
-        if transitioned == 1:
-            release_stock(
-                db, f"Beboer ønsker nyt tidspunkt {address.street} {address.house_no}"
-            )
-            if answer == "new_day":
-                day = appointment.starts_at.date()
-                db.add(
-                    models.AddressUnavailablePeriod(
-                        address_id=address.id,
-                        starts_at=datetime.combine(day, time(8)),
-                        ends_at=datetime.combine(day, time(16)),
-                        note=preference or "Beboer har ikke tid denne dag",
-                    )
+        if transitioned == 1 and answer == "new_day":
+            day = appointment.starts_at.date()
+            db.add(
+                models.AddressUnavailablePeriod(
+                    address_id=address.id,
+                    starts_at=datetime.combine(day, time(8)),
+                    ends_at=datetime.combine(day, time(16)),
+                    note=preference or "Beboer har ikke tid denne dag",
                 )
+            )
     submitted_at = utc_now()
     response = models.ResidentResponse(
         address_id=address.id,
@@ -512,29 +497,22 @@ def resident_submit(
                 .update(
                     {
                         "status": models.AppointmentStatus.NEEDS_RESCHEDULE,
-                        "stock_reserved": False,
                         "changed_date": utc_now(),
                         "changed_by_user_id": None,
                     },
                     synchronize_session=False,
                 )
             )
-        if transitioned == 1:
-            release_stock(
-                db, f"Beboer ønsker nyt tidspunkt {address.street} {address.house_no}"
-            )
-            if answer == "new_day":
-                day = appointment.starts_at.date()
-                starts_at = datetime.combine(day, time(8, 0))
-                ends_at = datetime.combine(day, time(16, 0))
-                db.add(
-                    models.AddressUnavailablePeriod(
-                        address_id=address.id,
-                        starts_at=starts_at,
-                        ends_at=ends_at,
-                        note=(message_value or "Beboer har ikke tid denne dag"),
-                    )
+        if transitioned == 1 and answer == "new_day":
+            day = appointment.starts_at.date()
+            db.add(
+                models.AddressUnavailablePeriod(
+                    address_id=address.id,
+                    starts_at=datetime.combine(day, time(8)),
+                    ends_at=datetime.combine(day, time(16)),
+                    note=(message_value or "Beboer har ikke tid denne dag"),
                 )
+            )
         if answer != "yes" or message_value or (previous and previous.answer != answer):
             mailbox_status = models.ResidentMessageStatus.NEW
     else:

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse, RedirectResponse
 
 from app import models
+from app.inventory import meter_available
 from app.meter_completion import complete_meter
 from app.image_uploads import ensure_image, save_image, upload_transaction
 from app.db import get_db
@@ -753,7 +754,7 @@ def complete_address(
         appointment = models.Appointment(
             address_id=address_id, contractor_id=contractor_id,
             starts_at=starts_at, ends_at=starts_at + timedelta(minutes=30),
-            status=models.AppointmentStatus.NOT_SCHEDULED, stock_reserved=False,
+            status=models.AppointmentStatus.NOT_SCHEDULED,
             letter_required=False,
         )
         db.add(appointment)
@@ -1348,13 +1349,16 @@ def upload_address_photo(
         return RedirectResponse(f"/admin/addresses/{address_id}/edit", status_code=303)
 
     if not appointment:
+        if not meter_available(db, address_id):
+            db.rollback()
+            flash(request, "Der er ingen måler på lager", "error")
+            return RedirectResponse(f"/admin/addresses/{address_id}/edit", status_code=303)
         appointment = models.Appointment(
             address_id=address_id,
             contractor_id=contractor.id,
             starts_at=starts_at,
             ends_at=ends_at,
             status=models.AppointmentStatus.SCHEDULED,
-            stock_reserved=False,
             letter_required=not address.buffer_flag,
             changed_date=utc_now(),
             changed_by_user_id=user.id,

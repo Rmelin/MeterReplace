@@ -265,7 +265,7 @@
     {% else %}
         <p class="hint">Varslingsperiode opfyldt: almindelige adresser og behov for ny dato indgår i auto-planen.</p>
     {% endif %}
-    <p class="hint">Planlagt {{ planned|length }} af {{ total_addresses }} adresser. Ledige slots: {{ slot_count }}. Lager: {{ stock }}.</p>
+    <p class="hint">Planlagt {{ planned|length }} af {{ total_addresses }} adresser. Ledige slots: {{ slot_count }}. Disponibelt til planlægning: {{ stock }}.</p>
     {% if stock == 0 %}
         <p class="hint">Ingen lager tilbage. Vent på nyt indkøb.</p>
     {% endif %}
